@@ -102,6 +102,40 @@ adminUsersRouter.get("/", requireAdmin, async (req, res) => {
   }
 });
 
+// GET /api/admin/users/audit-log/all (super admin only)
+// Registered before /:id so "audit-log" is not treated as a user id.
+adminUsersRouter.get("/audit-log/all", requireSuperAdmin, async (req, res) => {
+  try {
+    const { actorId, action } = req.query;
+    const { page, limit, skip } = parsePagination(req.query);
+
+    const where = {
+      AND: [
+        actorId ? { actorId } : {},
+        action ? { action: { contains: action, mode: "insensitive" } } : {},
+      ],
+    };
+
+    const [logs, total] = await prisma.$transaction([
+      prisma.auditLog.findMany({
+        where,
+        include: {
+          actor: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip,
+        take: limit,
+      }),
+      prisma.auditLog.count({ where }),
+    ]);
+
+    return res.json({ logs, ...pageMeta(total, page, limit) });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Failed to load audit log" });
+  }
+});
+
 // GET /api/admin/users/:id — single user with paginated applications
 // Query: ?appPage=1&appLimit=10
 adminUsersRouter.get("/:id", requireAdmin, async (req, res) => {
@@ -336,38 +370,5 @@ adminUsersRouter.delete("/:id", requireSuperAdmin, async (req, res) => {
     }
     console.error(err);
     return res.status(500).json({ error: "Failed to delete user" });
-  }
-});
-
-// GET /api/admin/users/audit-log/all (super admin only)
-adminUsersRouter.get("/audit-log/all", requireSuperAdmin, async (req, res) => {
-  try {
-    const { actorId, action } = req.query;
-    const { page, limit, skip } = parsePagination(req.query);
-
-    const where = {
-      AND: [
-        actorId ? { actorId } : {},
-        action ? { action: { contains: action, mode: "insensitive" } } : {},
-      ],
-    };
-
-    const [logs, total] = await prisma.$transaction([
-      prisma.auditLog.findMany({
-        where,
-        include: {
-          actor: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip,
-        take: limit,
-      }),
-      prisma.auditLog.count({ where }),
-    ]);
-
-    return res.json({ logs, ...pageMeta(total, page, limit) });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: "Failed to load audit log" });
   }
 });
